@@ -118,7 +118,7 @@
       });
       toolbar.append(typingButton, themeButton);
     }
-    if (toolbar.parentElement !== host) host.append(toolbar);
+    if (toolbar.parentElement !== host || host.lastElementChild !== toolbar) host.append(toolbar);
   }
 
   const layoutShells = new Set();
@@ -177,7 +177,10 @@
   }
 
   function syncMemoryHistory(activeRoot) {
-    const scroller = settings.appearance.redesign ? activeRoot?.querySelector('.rev-scroller') : null;
+    const masked = Boolean(activeRoot && [...activeRoot.querySelectorAll('.rev-recall-mask, .rev-recall-mask-partial')].some(available));
+    const scroller = settings.appearance.redesign && !masked
+      ? [...(activeRoot?.querySelectorAll('.rev-scroller') || [])].find(available) || null
+      : null;
     const header = [...(scroller?.children || [])].find((node) =>
       node.matches('.rev-content-header') && node.textContent.trim() === '记忆历史');
     const history = scroller?.querySelector('.memo-history');
@@ -219,7 +222,7 @@
       historyContent = document.createElement('div');
       historyPanel.append(heading, historyContent);
     }
-    if (historyPanel.parentElement !== host) host.append(historyPanel);
+    if (historyPanel.parentElement !== host || host.lastElementChild !== historyPanel) host.append(historyPanel);
     const signature = source?.outerHTML || '';
     if (signature !== historySignature) {
       // Keep React's source nodes in place so word changes and rerenders remain safe.

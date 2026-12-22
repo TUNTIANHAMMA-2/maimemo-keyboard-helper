@@ -62,3 +62,9 @@ npm run zip
 ## 权限与许可
 
 仅申请 `storage` 权限，仅在墨墨学习页生效，只保存主题、开关和快捷键设置，不读取账号凭证或学习数据。项目源码采用 MIT License（[LICENSE](LICENSE)）。
+
+## 社区
+
+[![LINUX DO](https://img.shields.io/badge/LINUX%20DO-%E7%A4%BE%E5%8C%BA%E5%BC%80%E6%BA%90%E5%88%86%E4%BA%AB-1c1c1e?style=flat-square)](https://linux.do/)
+
+本项目已链接并认可 [LINUX DO](https://linux.do/) 社区，欢迎在社区交流与反馈。

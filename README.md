@@ -32,12 +32,12 @@
 | `3` | 忘记 / 不认识 |
 | `4` | 熟知 |
 
-## 0.3.13 浏览器版本
+## 0.3.14 浏览器版本
 
 | 浏览器 | 开发载入目录 | 发布安装包 |
 | --- | --- | --- |
-| Firefox / Zen | `dist/firefox` | `maimemo-keyboard-helper-firefox-0.3.13.zip` |
-| Chrome / Edge | `dist/chromium` | `maimemo-keyboard-helper-chromium-0.3.13.zip` |
+| Firefox / Zen | `dist/firefox` | `maimemo-keyboard-helper-firefox-0.3.14.zip` |
+| Chrome / Edge | `dist/chromium` | `maimemo-keyboard-helper-chromium-0.3.14.zip` |
 
 - **Firefox / Zen**：打开 `about:debugging#/runtime/this-firefox` → “临时载入附加组件”，选择 `dist/firefox/manifest.json`（或 Firefox ZIP）。
 - **Chrome / Edge**：打开 `chrome://extensions` 或 `edge://extensions`，开启“开发者模式” → “加载已解压的扩展程序”，选择 `dist/chromium`（或解压后的 Chromium ZIP 目录）。

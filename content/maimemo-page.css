@@ -362,6 +362,7 @@
 :root [data-mm-history-source] { display: none !important; }
 #mm-memory-history {
   flex: 0 0 auto;
+  order: 99;
   margin: 26px 28px 0;
   padding: 18px;
   border: 1px solid var(--mm-word-line);

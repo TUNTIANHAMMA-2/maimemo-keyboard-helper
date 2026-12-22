@@ -252,6 +252,58 @@ async function checkMemoryHistory(page) {
   assert.equal(await page.locator('#mm-memory-history').count(), 0, 'words without history must not gain an invented record');
   await page.evaluate(() => window.__fixture.recall());
   await reveal(page);
+  await page.evaluate(() => {
+    const top = document.querySelector('.rev-top');
+    top.querySelector('.interp-ctn')?.remove();
+    top.append(document.querySelector('#definition').content.cloneNode(true));
+  });
+  const remountDefImmediate = await page.locator('.interp-ctn').boundingBox();
+  const remountHistoryImmediate = await page.locator('#mm-memory-history').boundingBox();
+  assert.ok(remountHistoryImmediate.y >= remountDefImmediate.y + remountDefImmediate.height,
+    'history must stay visually below a newly appended definition before the next frame');
+  await frames(page);
+  const remountDef = await page.locator('.interp-ctn').boundingBox();
+  const remountHistory = await page.locator('#mm-memory-history').boundingBox();
+  assert.ok(remountHistory.y >= remountDef.y + remountDef.height, 'history must remain below a remounted definition');
+  assert.equal(await page.evaluate(() => document.querySelector('.rev-top').lastElementChild?.id), 'mm-memory-history',
+    'history panel must move back to the end of .rev-top in DOM order');
+  await page.evaluate(() => {
+    const root = document.querySelector('.rev-root');
+    window.__fixture.recall();
+    root.querySelector('.rev-recall-mask')?.remove();
+    root.append(document.querySelector('#answer').content.cloneNode(true));
+  });
+  await frames(page);
+  assert.equal(await page.locator('#mm-memory-history').count(), 1);
+  await page.evaluate(() => {
+    document.querySelector('.rev-top').append(document.querySelector('#definition').content.cloneNode(true));
+  });
+  await frames(page);
+  const staggeredDef = await page.locator('.interp-ctn').boundingBox();
+  const staggeredHistory = await page.locator('#mm-memory-history').boundingBox();
+  assert.ok(staggeredHistory.y >= staggeredDef.y + staggeredDef.height, 'history must follow a definition mounted after .rev-scroller');
+  assert.equal(await page.evaluate(() => document.querySelector('.rev-top').lastElementChild?.id), 'mm-memory-history');
+  await page.evaluate(() => {
+    const root = document.querySelector('.rev-root');
+    const partial = document.createElement('taro-view-core');
+    partial.className = 'rev-recall-mask-partial';
+    partial.textContent = '例句提示';
+    root.append(partial);
+  });
+  await frames(page);
+  assert.equal(await page.locator('#mm-memory-history').count(), 0, 'partial recall mask must not leak history into the left pane');
+  assert.equal(await page.locator('[data-mm-history-source]').count(), 0);
+  await page.evaluate(() => {
+    document.querySelector('.rev-recall-mask-partial')?.remove();
+    document.querySelector('.rev-scroller').style.display = 'none';
+  });
+  await frames(page);
+  assert.equal(await page.locator('#mm-memory-history').count(), 0, 'a hidden .rev-scroller must not mount sidebar history');
+  await page.evaluate(() => {
+    document.querySelector('.rev-scroller').style.display = '';
+    window.__fixture.recall();
+  });
+  await reveal(page);
   await idle(page);
 }
 

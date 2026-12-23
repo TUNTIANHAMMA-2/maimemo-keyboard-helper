@@ -1,5 +1,9 @@
 # 版本记录
 
+## 0.3.15 — 2026-12-23
+
+- 本次合并的修复与改动见 [发布说明](https://github.com/TUNTIANHAMMA-2/maimemo-keyboard-helper/releases/tag/v0.3.15)。
+
 ## 0.3.14 — 2026-12-22
 
 - 本次合并的修复与改动见 [发布说明](https://github.com/TUNTIANHAMMA-2/maimemo-keyboard-helper/releases/tag/v0.3.14)。

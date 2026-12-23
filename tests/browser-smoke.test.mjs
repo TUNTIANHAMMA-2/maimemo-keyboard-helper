@@ -926,8 +926,58 @@ try {
   await change(reconnectPage, { autoReconnect: true });
   await reconnectPage.waitForFunction(() => window.__retryClicks === 2, null, { timeout: 2000 });
   await reconnectPage.waitForFunction(async () => (await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
-  // Mini-window handoff ("请到新窗口查看") must release lock and never auto-reconnect.
+  // After a reconnect, MaiMemo may reuse the exact same .taro__modal to show "错误 / 无效的参数 / 重试" (showCancel: false)
+  // when submitting the pre-disconnect word. Must auto-recover immediately (independent of disconnect backoff),
+  // roll back the rejected traffic-light selection and session hard-word entry, and show the resync pill.
   await reconnectPage.waitForFunction(() => document.querySelector('.disconnect-test')?.style.display === 'none');
+  await reveal(reconnectPage);
+  await reconnectPage.evaluate(() => {
+    window.__staleParamClicks = 0;
+    window.__showStaleParamModal = ({ showCancel = false } = {}) => {
+      const el = document.querySelector('.taro__modal.disconnect-test');
+      for (const timer of window.__hideTimers.splice(0)) clearTimeout(timer);
+      el.querySelector('.taro-modal__title').textContent = '错误';
+      el.querySelector('.taro-modal__text').textContent = '无效的参数';
+      const cancel = el.querySelector('.taro-model__cancel');
+      cancel.style.display = showCancel ? 'block' : 'none';
+      const confirm = el.querySelector('.taro-model__confirm');
+      confirm.textContent = '重试';
+      el.style.display = 'block';
+      const hide = () => {
+        window.__hideTimers.push(setTimeout(() => {
+          el.style.opacity = '0';
+          window.__hideTimers.push(setTimeout(() => { el.style.display = 'none'; }, 200));
+        }, 0));
+      };
+      confirm.onclick = () => { window.__staleParamClicks++; hide(); window.__fixture.recall(); };
+      setTimeout(() => { el.style.opacity = '1'; }, 0);
+    };
+    // Simulate clicking forget where the server rejects the submission with "无效的参数" instead of advancing.
+    // Capture on .rev-resp-btns runs after document-capture listeners (page/session) and before the fixture's recall().
+    const respBtns = document.querySelector('.rev-resp-btns');
+    respBtns.addEventListener('click', (e) => { e.stopPropagation(); }, { capture: true, once: true });
+    document.querySelector('[data-mm-action="forget"]').click();
+  });
+  await frames(reconnectPage);
+  assert.equal(await reconnectPage.locator('[data-mm-selected="true"]').count(), 1, 'pre-error click highlights selection');
+  assert.equal(await reconnectPage.locator('#mm-session-toggle .mm-session-badge').textContent(), '1', 'pre-error forget increments hard-words badge');
+  // Modal with a visible cancel button must NOT be treated as MaiMemo's single-button stale-param error.
+  await reconnectPage.evaluate(() => window.__showStaleParamModal({ showCancel: true }));
+  await reconnectPage.waitForTimeout(120);
+  assert.equal(await reconnectPage.evaluate(() => window.__staleParamClicks), 0, 'error modal with visible cancel button must not be auto-clicked');
+  // Single-button "错误 / 无效的参数 / 重试" modal must recover immediately and roll back rejected state.
+  await reconnectPage.evaluate(() => window.__showStaleParamModal({ showCancel: false }));
+  await reconnectPage.waitForFunction(() => window.__staleParamClicks === 1, null, { timeout: 2000 });
+  await frames(reconnectPage);
+  assert.equal(await reconnectPage.locator('[data-mm-selected="true"]').count(), 0, 'rejected traffic-light selection must be cleared on resync');
+  assert.equal(await reconnectPage.locator('#mm-session-toggle .mm-session-badge').isVisible(), false, 'rejected forget must be rolled back from session hard words');
+  assert.equal(await reconnectPage.locator('#mm-resync-pill').isVisible(), true, 'resync pill must inform the user');
+  // Second consecutive "无效的参数" modal must wait for backoff (1500ms) instead of tight-looping.
+  await reconnectPage.waitForFunction(() => document.querySelector('.disconnect-test')?.style.display === 'none');
+  await reconnectPage.evaluate(() => window.__showStaleParamModal({ showCancel: false }));
+  await reconnectPage.waitForTimeout(180);
+  assert.equal(await reconnectPage.evaluate(() => window.__staleParamClicks), 1, 'second consecutive stale-param error must wait for backoff');
+  // Mini-window handoff ("请到新窗口查看") must release lock and never auto-reconnect.
   await reconnectPage.evaluate(() => {
     document.body.innerHTML = '请到新窗口查看';
     window.__showTaroDisconnectModal();
@@ -937,7 +987,7 @@ try {
   await reconnectPage.waitForFunction(async () => !(await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
   await idle(reconnectPage);
   await reconnectPage.close();
-  console.log('auto-reconnect: immediate retry, backoff, user cancel, unrelated modal safety, opt-out, mini-window safety and Web Lock passed');
+  console.log('auto-reconnect: immediate retry, stale-param recovery + rollback, backoff, user cancel, unrelated modal safety, opt-out, mini-window safety and Web Lock passed');
 
   assert.deepEqual(errors, [], 'browser pages must not report uncaught errors');
   console.log(`All browser smoke tests passed with ${apiNamespace} API (locally fulfilled fixtures, no real study submissions).`);

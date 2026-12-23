@@ -424,6 +424,14 @@
     sync(activeRoot, toolbar);
   }
 
+  function rollbackFeedback(activeRoot) {
+    const snapshot = readWordSnapshot(activeRoot);
+    if (!snapshot) return false;
+    const removed = session.rollbackFeedback(snapshot.wordKey);
+    if (removed) render();
+    return removed;
+  }
+
   function recordTypingError(activeRoot) {
     const snapshot = readWordSnapshot(activeRoot);
     if (!snapshot) return false;
@@ -522,6 +530,7 @@
   globalThis.MaimemoSession = Object.freeze({
     sync,
     refresh,
+    rollbackFeedback,
     recordTypingError,
     recordTypingComplete,
     getSummary: () => session.getSummary(),

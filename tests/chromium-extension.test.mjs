@@ -198,6 +198,19 @@ try {
     setTimeout(() => { modal.style.opacity = '1'; }, 0);
   });
   await study.waitForFunction(() => window.__extReconnectClicks === 1, null, { timeout: 2000 });
+  // Simulate reused Taro modal turning into single-button "错误 / 无效的参数 / 重试" right after reconnect.
+  await study.evaluate(() => {
+    window.__extStaleParamClicks = 0;
+    const modal = document.querySelector('.ext-disconnect-test');
+    modal.querySelector('.taro-modal__title').textContent = '错误';
+    modal.querySelector('.taro-modal__text').textContent = '无效的参数';
+    modal.querySelector('.taro-model__cancel').style.display = 'none';
+    modal.querySelector('.taro-model__confirm').onclick = () => { window.__extStaleParamClicks++; modal.style.opacity = '0'; modal.style.display = 'none'; };
+    modal.style.display = 'block';
+    setTimeout(() => { modal.style.opacity = '1'; }, 0);
+  });
+  await study.waitForFunction(() => window.__extStaleParamClicks === 1, null, { timeout: 2000 });
+  await study.waitForSelector('#mm-resync-pill');
   await popup.locator('#autoReconnect').uncheck();
   await study.waitForFunction(() => document.documentElement.dataset.mmAutoReconnect === 'false');
   await study.waitForFunction(async () => !(await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));

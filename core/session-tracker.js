@@ -188,6 +188,29 @@
       return true;
     }
 
+    function rollbackFeedback(wordKey) {
+      const key = typeof wordKey === 'string' ? wordKey : '';
+      if (!key || !reviewsByKey.has(key)) return false;
+      const existing = reviewsByKey.get(key);
+      reviewsByKey.delete(key);
+      counts[existing.action] = Math.max(0, counts[existing.action] - 1);
+      if (typeof existing.durationMs === 'number' && existing.durationMs > 0) {
+        totalDurationMs = Math.max(0, totalDurationMs - existing.durationMs);
+        timedCount = Math.max(0, timedCount - 1);
+      }
+      if (existing.action === 'forget') {
+        const id = wordId(existing.word);
+        const hard = hardWordsById.get(id);
+        if (hard) {
+          hard.forgetCount = Math.max(0, hard.forgetCount - 1);
+          if (hard.forgetCount === 0 && hard.typingErrorCount === 0) {
+            hardWordsById.delete(id);
+          }
+        }
+      }
+      return true;
+    }
+
     function recordTypingError(entry = {}) {
       const word = cleanInline(entry.word);
       if (!word) return false;
@@ -276,6 +299,7 @@
     return Object.freeze({
       onWordEnter,
       recordFeedback,
+      rollbackFeedback,
       recordTypingError,
       recordTypingComplete,
       removeHardWord,

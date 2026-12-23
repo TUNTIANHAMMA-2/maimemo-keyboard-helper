@@ -578,15 +578,16 @@
 #mm-study-toolbar button:focus-visible { outline: 2px solid var(--mm-accent); outline-offset: 3px; }
 :root[data-mm-redesign="false"][data-mm-traffic="true"] .rev-top-stats { padding-top: 22px; }
 
-/* Double-press guard indicator for well-familiar shortcut. */
-:root[data-mm-study="true"] .rev-root:has(#mm-confirm-pill, #mm-session-panel) { position: relative; }
+/* Double-press guard & session resync indicators. */
+:root[data-mm-study="true"] .rev-root:has(#mm-confirm-pill, #mm-resync-pill, #mm-session-panel) { position: relative; }
 .rev-shortcut[data-mm-confirm-armed="true"] {
   color: var(--mm-highlight) !important;
   outline: 2px solid var(--mm-highlight);
   outline-offset: 3px;
   border-radius: 6px;
 }
-#mm-confirm-pill {
+#mm-confirm-pill,
+#mm-resync-pill {
   position: absolute;
   top: 72px;
   right: 24px;
@@ -601,6 +602,9 @@
   white-space: nowrap;
   pointer-events: none;
   z-index: 40;
+}
+#mm-resync-pill {
+  border-color: var(--lg-border);
 }
 
 /* Session summary & hard-words drawer. */
@@ -626,7 +630,8 @@
   z-index: 45;
 }
 :root[data-mm-glass="solid"] #mm-session-panel,
-:root[data-mm-glass="solid"] #mm-confirm-pill {
+:root[data-mm-glass="solid"] #mm-confirm-pill,
+:root[data-mm-glass="solid"] #mm-resync-pill {
   background: var(--mm-surface);
   backdrop-filter: none;
 }
@@ -986,7 +991,7 @@
   :root[data-mm-home-layout="true"] .home .taroify-tabbar-item__icon { font-size: 18px; }
   #mm-study-toolbar { gap: 4px; height: 28px; }
   #mm-study-toolbar button { width: 28px; height: 28px; }
-  #mm-confirm-pill, #mm-session-panel { top: 110px; right: 12px; }
+  #mm-confirm-pill, #mm-resync-pill, #mm-session-panel { top: 110px; right: 12px; }
   :root[data-mm-study="true"][data-mm-redesign="true"] .rev-root {
     width: 100%;
     height: 100vh;

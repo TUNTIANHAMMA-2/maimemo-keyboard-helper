@@ -9,7 +9,14 @@
   const isWrapper = location.hostname === 'www.maimemo.com';
   if (!isApp && !isWrapper) return;
 
-  const controller = engine.createController();
+  const controllers = {
+    disconnect: engine.createController(),
+    'stale-param': engine.createController({
+      backoffMs: [0, 1500, 3000],
+      maxAttempts: 3,
+      maxBackgroundAttempts: 1
+    })
+  };
   const tabLockToken = globalThis.crypto?.randomUUID?.()
     ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
@@ -17,9 +24,12 @@
   let scheduled = false;
   let retryTimer;
   let inFlightTimer;
+  let resyncPillTimer;
+  let resyncPill = null;
   let inFlight = false;
   let syntheticClick = false;
-  let lastSeenModalVisible = false;
+  let activeKind = null;
+  let lastSeenKind = null;
   let releaseLock = null;
   let lockRequestId = 0;
 
@@ -53,20 +63,73 @@
     return style.display !== 'none' && style.visibility !== 'hidden';
   }
 
-  function findDisconnectModal() {
-    for (const modal of document.querySelectorAll('.taro__modal')) {
-      if (!isModalVisible(modal)) continue;
-      const title = modal.querySelector('.taro-modal__title')?.textContent?.trim();
-      const text = modal.querySelector('.taro-modal__text')?.textContent?.trim() || '';
-      const confirm = modal.querySelector('.taro-model__confirm, .taro-modal__confirm');
-      const confirmText = confirm?.textContent?.trim();
-      if (title === '连接中断' && text.includes('连接断开') && confirm
-        && confirmText === '重试' && getComputedStyle(confirm).display !== 'none') {
-        const cancel = modal.querySelector('.taro-model__cancel, .taro-modal__cancel');
-        return { modal, confirm, cancel };
-      }
+  function isHiddenControl(node) {
+    if (!node) return true;
+    const style = getComputedStyle(node);
+    return style.display === 'none' || style.visibility === 'hidden';
+  }
+
+  function classifyModal(modal) {
+    if (!modal) return null;
+    const title = modal.querySelector('.taro-modal__title')?.textContent?.trim();
+    const text = modal.querySelector('.taro-modal__text')?.textContent?.trim() || '';
+    const confirm = modal.querySelector('.taro-model__confirm, .taro-modal__confirm');
+    const confirmText = confirm?.textContent?.trim();
+    if (!confirm || confirmText !== '重试' || isHiddenControl(confirm)) return null;
+    const cancel = modal.querySelector('.taro-model__cancel, .taro-modal__cancel');
+    if (title === '连接中断' && text.includes('连接断开')) {
+      return { kind: 'disconnect', modal, confirm, cancel };
+    }
+    // After a WebSocket reconnect, MaiMemo runs WEBSTUDY_INIT_STUDY without WEBSTUDY_GET_WORD.
+    // Submitting the pre-disconnect word returns server error "无效的参数" in a single-button modal
+    // whose "重试" handler only re-fetches the current word via WEBSTUDY_GET_WORD.
+    if (title === '错误' && text === '无效的参数' && isHiddenControl(cancel)) {
+      return { kind: 'stale-param', modal, confirm, cancel: null };
     }
     return null;
+  }
+
+  function findRecoverableModal() {
+    let staleMatch = null;
+    for (const modal of document.querySelectorAll('.taro__modal')) {
+      if (!isModalVisible(modal)) continue;
+      const match = classifyModal(modal);
+      if (!match) continue;
+      if (match.kind === 'disconnect') return match;
+      if (!staleMatch) staleMatch = match;
+    }
+    return staleMatch;
+  }
+
+  function hideResyncPill() {
+    window.clearTimeout(resyncPillTimer);
+    resyncPillTimer = undefined;
+    resyncPill?.remove();
+  }
+
+  function showResyncPill() {
+    if (!isApp || typeof document.createElement !== 'function') return;
+    const host = [...document.querySelectorAll('.rev-root')].find((node) => {
+      const style = getComputedStyle(node);
+      const rect = node.getBoundingClientRect();
+      return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+    });
+    if (!host) return;
+    if (!resyncPill) {
+      resyncPill = document.createElement('div');
+      resyncPill.id = 'mm-resync-pill';
+      resyncPill.setAttribute('role', 'status');
+      resyncPill.setAttribute('aria-live', 'polite');
+    }
+    resyncPill.textContent = '连接已重新同步，请重新评判当前词';
+    if (resyncPill.parentElement !== host) host.append(resyncPill);
+    window.clearTimeout(resyncPillTimer);
+    resyncPillTimer = window.setTimeout(hideResyncPill, 2600);
+  }
+
+  function rollbackRejectedFeedback() {
+    globalThis.MaimemoPage?.clearWordFeedback();
+    globalThis.MaimemoSession?.rollbackFeedback();
   }
 
   function syncKeepaliveLock(shouldHold) {
@@ -100,20 +163,34 @@
     window.clearTimeout(inFlightTimer);
     inFlightTimer = undefined;
     inFlight = false;
+    activeKind = null;
   }
 
-  function executeRetry() {
+  function executeRetry(expectedKind) {
     retryTimer = undefined;
     if (!settings?.autoReconnect || !isAppActive()) return;
-    const found = findDisconnectModal();
+    const found = findRecoverableModal();
     if (!found) {
-      if (lastSeenModalVisible) {
-        lastSeenModalVisible = false;
-        controller.onModalGone({ now: Date.now() });
+      if (lastSeenKind) {
+        const prev = lastSeenKind;
+        lastSeenKind = null;
+        activeKind = null;
+        controllers[prev].onModalGone({ now: Date.now() });
       }
       return;
     }
-    controller.onRetryDispatched({ now: Date.now(), hidden: Boolean(document.hidden) });
+    if (expectedKind && found.kind !== expectedKind) {
+      activeKind = null;
+      checkModal();
+      return;
+    }
+    const kind = found.kind;
+    controllers[kind].onRetryDispatched({ now: Date.now(), hidden: Boolean(document.hidden) });
+    if (kind === 'stale-param') {
+      rollbackRejectedFeedback();
+      showResyncPill();
+    }
+    activeKind = kind;
     inFlight = true;
     syntheticClick = true;
     try {
@@ -126,6 +203,7 @@
     inFlightTimer = window.setTimeout(() => {
       inFlightTimer = undefined;
       inFlight = false;
+      activeKind = null;
       checkModal();
     }, 260);
   }
@@ -136,36 +214,46 @@
       clearTimers();
       return;
     }
-    const found = findDisconnectModal();
+    const found = findRecoverableModal();
     if (!found) {
       if (retryTimer !== undefined) {
         window.clearTimeout(retryTimer);
         retryTimer = undefined;
+        activeKind = null;
       }
-      if (inFlight || lastSeenModalVisible) {
+      if (inFlight || lastSeenKind) {
         window.clearTimeout(inFlightTimer);
         inFlightTimer = undefined;
         inFlight = false;
-        lastSeenModalVisible = false;
-        controller.onModalGone({ now: Date.now() });
+        activeKind = null;
+        if (lastSeenKind) {
+          const prev = lastSeenKind;
+          lastSeenKind = null;
+          controllers[prev].onModalGone({ now: Date.now() });
+        }
       }
       return;
     }
 
-    lastSeenModalVisible = true;
-    if (inFlight || retryTimer !== undefined) return;
+    if (lastSeenKind && lastSeenKind !== found.kind) {
+      controllers[lastSeenKind].onModalGone({ now: Date.now() });
+      clearTimers();
+    }
+    lastSeenKind = found.kind;
+    if ((inFlight || retryTimer !== undefined) && activeKind === found.kind) return;
 
-    const decision = controller.onModalDetected({
+    const decision = controllers[found.kind].onModalDetected({
       now: Date.now(),
       online: navigator.onLine !== false,
       hidden: Boolean(document.hidden)
     });
     if (decision.action !== 'retry') return;
 
+    activeKind = found.kind;
     if (decision.delayMs <= 0) {
-      executeRetry();
+      executeRetry(found.kind);
     } else {
-      retryTimer = window.setTimeout(executeRetry, decision.delayMs);
+      retryTimer = window.setTimeout(() => executeRetry(found.kind), decision.delayMs);
     }
   }
 
@@ -178,8 +266,10 @@
     syncKeepaliveLock(active);
     if (!enabled) {
       clearTimers();
-      lastSeenModalVisible = false;
-      controller.resetAll();
+      hideResyncPill();
+      lastSeenKind = null;
+      controllers.disconnect.resetAll();
+      controllers['stale-param'].resetAll();
       return;
     }
     if (isApp) checkModal();
@@ -195,10 +285,14 @@
   if (isApp) {
     document.addEventListener('click', (event) => {
       if (syntheticClick || !(event.target instanceof Element)) return;
+      if (event.target.closest('.rev-resp-btns .reset-button, #mm-traffic-controls [data-mm-action], .rev-recall-mask, .rev-recall-mask-partial')) {
+        hideResyncPill();
+      }
       const modal = event.target.closest('.taro__modal');
       if (!modal) return;
-      const title = modal.querySelector('.taro-modal__title')?.textContent?.trim();
-      if (title !== '连接中断') return;
+      const match = classifyModal(modal);
+      if (!match) return;
+      const controller = controllers[match.kind];
       if (event.target.closest('.taro-model__cancel, .taro-modal__cancel')) {
         clearTimers();
         controller.onUserCancel();
@@ -208,11 +302,16 @@
         window.clearTimeout(retryTimer);
         retryTimer = undefined;
         controller.onUserRetry({ now: Date.now() });
+        if (match.kind === 'stale-param') {
+          rollbackRejectedFeedback();
+        }
+        activeKind = match.kind;
         inFlight = true;
         window.clearTimeout(inFlightTimer);
         inFlightTimer = window.setTimeout(() => {
           inFlightTimer = undefined;
           inFlight = false;
+          activeKind = null;
           checkModal();
         }, 260);
       }
@@ -220,18 +319,22 @@
 
     window.addEventListener('online', () => {
       if (!settings?.autoReconnect) return;
-      controller.onOnline();
+      controllers.disconnect.onOnline();
+      controllers['stale-param'].onOnline();
       window.clearTimeout(retryTimer);
       retryTimer = undefined;
+      activeKind = null;
       checkModal();
     });
 
     document.addEventListener('visibilitychange', () => {
       if (!settings?.autoReconnect || document.hidden) return;
-      const resumed = controller.onVisible();
-      if (resumed) {
+      const resumedDisconnect = controllers.disconnect.onVisible();
+      const resumedStale = controllers['stale-param'].onVisible();
+      if (resumedDisconnect || resumedStale) {
         window.clearTimeout(retryTimer);
         retryTimer = undefined;
+        activeKind = null;
         checkModal();
       }
     });
@@ -241,7 +344,7 @@
     if (!settings) return;
     if (records.some((record) => {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
-      if (node?.closest('.mm-liquid-mount, #mm-typing-display, #mm-session-panel, #mm-confirm-pill, #mm-session-toggle')) return false;
+      if (node?.closest('.mm-liquid-mount, #mm-typing-display, #mm-session-panel, #mm-confirm-pill, #mm-resync-pill, #mm-session-toggle')) return false;
       if (isWrapper) return node === document.body || node?.tagName === 'IFRAME' || Boolean(record.addedNodes.length || record.removedNodes.length);
       if (node?.closest('.taro__modal')) return true;
       for (const added of record.addedNodes) {
@@ -278,11 +381,15 @@
     document.addEventListener('DOMContentLoaded', schedule, { once: true });
   }
 
-  window.addEventListener('hashchange', schedule);
+  window.addEventListener('hashchange', () => {
+    hideResyncPill();
+    schedule();
+  });
   window.addEventListener('popstate', schedule);
   window.addEventListener('pageshow', schedule);
   window.addEventListener('pagehide', () => {
     clearTimers();
+    hideResyncPill();
     syncKeepaliveLock(false);
   });
 
@@ -302,6 +409,9 @@
 
   globalThis.MaimemoReconnect = Object.freeze({
     refresh,
-    getState: () => controller.getState()
+    getState: () => ({
+      ...controllers.disconnect.getState(),
+      staleParam: controllers['stale-param'].getState()
+    })
   });
 })();

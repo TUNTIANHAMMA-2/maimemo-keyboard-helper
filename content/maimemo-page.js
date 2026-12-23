@@ -257,6 +257,14 @@
     return word && progress ? `${progress}\u0000${word}` : null;
   }
 
+  function clearWordFeedback(activeRoot) {
+    const root = activeRoot || [...document.querySelectorAll('.rev-root')].find(available) || null;
+    const key = currentWordKey(root);
+    if (!key || !feedbackByWord.delete(key)) return false;
+    syncTrafficControls(root);
+    return true;
+  }
+
   // Capture native feedback as well as clicks forwarded by the traffic lights and shortcuts.
   // The site can remove its buttons synchronously when it advances to the next word.
   document.addEventListener('click', (event) => {
@@ -423,7 +431,7 @@
   const observer = new MutationObserver((records) => {
     if (records.some((record) => {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
-      return !node?.closest('.mm-liquid-mount, #mm-typing-display, #mm-session-panel, #mm-confirm-pill, #mm-session-toggle');
+      return !node?.closest('.mm-liquid-mount, #mm-typing-display, #mm-session-panel, #mm-confirm-pill, #mm-resync-pill, #mm-session-toggle');
     })) schedule();
   });
   observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true,
@@ -453,4 +461,6 @@
     settings.autoStart = false;
     schedule();
   });
+
+  globalThis.MaimemoPage = Object.freeze({ clearWordFeedback });
 })();

@@ -288,7 +288,7 @@
   const observer = new MutationObserver((records) => {
     if (records.some((record) => {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
-      return !node?.closest('#mm-typing-display, .mm-liquid-mount, #mm-session-panel, #mm-confirm-pill, #mm-session-toggle');
+      return !node?.closest('#mm-typing-display, .mm-liquid-mount, #mm-session-panel, #mm-confirm-pill, #mm-resync-pill, #mm-session-toggle');
     })) schedule();
   });
 

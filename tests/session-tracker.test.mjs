@@ -129,9 +129,26 @@ assert.ok(csv.includes('"well-known","美 [ˌwel ˈnoʊn]\n[形] 众所周知的
 // Plain text formatting.
 assert.equal(tracker.formatPlainText(summary.hardWords), 'ephemeral\nwell-known');
 
-// Removing single word & reset.
+// Removing single word & rollback of a rejected feedback submission.
 assert.equal(session.removeHardWord('WELL-KNOWN'), true);
 assert.equal(session.getSummary().hardWordCount, 1);
+
+session.onWordEnter('11/300\u0000transient', 101000);
+session.recordFeedback({
+  wordKey: '11/300\u0000transient',
+  word: 'transient',
+  action: 'forget',
+  definition: '[形] 短暂的',
+  now: 105000
+});
+assert.equal(session.getSummary().totalReviews, 5);
+assert.equal(session.getSummary().hardWordCount, 2);
+assert.equal(session.rollbackFeedback('11/300\u0000transient'), true, 'rollbackFeedback must undo a rejected submission');
+assert.equal(session.rollbackFeedback('11/300\u0000transient'), false, 'second rollback on same wordKey is a no-op');
+assert.equal(session.getSummary().totalReviews, 4);
+assert.equal(session.getSummary().hardWordCount, 1, 'rolled-back forget removes word without typing errors');
+
+// Reset clears everything.
 session.reset();
 assert.equal(session.getSummary().totalReviews, 0);
 assert.equal(session.getSummary().hardWordCount, 0);

@@ -15,6 +15,7 @@
   let currentKey = '';
   let activeState = engine.createState('');
   let activeRevealed = false;
+  let hadErrorInRound = false;
   let peeking = false;
   let peekTimer;
   const pressedKeys = new Set();
@@ -114,6 +115,7 @@
       const span = document.createElement('span');
       span.className = 'mm-typing-char';
       span.dataset.state = cell.status;
+      if (cell.isPunctuation) span.dataset.punctuation = 'true';
       if (cell.isSpace) {
         span.dataset.space = 'true';
         span.textContent = '\u00a0';
@@ -169,6 +171,7 @@
     if (key !== currentKey || enteredReveal) {
       currentKey = key;
       activeState = engine.createState(word);
+      hadErrorInRound = false;
       clearPeek();
     }
 
@@ -196,6 +199,7 @@
 
   function onKeyDown(event) {
     if (!settings?.typing?.enabled || !activeRevealed || !activeState.target) return;
+    if (document.querySelector('#mm-session-panel:not([hidden])')) return;
     if (event.isComposing || event.keyCode === 229) return;
     if (event.composedPath().some(isEditableTarget)) return;
 
@@ -207,6 +211,7 @@
         pressedKeys.add(code);
         clearPeek();
         activeState = engine.reset(activeState);
+        hadErrorInRound = false;
         render();
       }
       return;
@@ -260,7 +265,17 @@
 
     suppress(event);
     pressedKeys.add(code);
-    activeState = engine.inputChar(activeState, event.key);
+    const prevLength = activeState.typed.length;
+    const nextState = engine.inputChar(activeState, event.key);
+    const accepted = nextState.typed.length > prevLength || nextState.typed !== activeState.typed;
+    activeState = nextState;
+    if (accepted && expected && !engine.isCharMatch(expected, event.key)) {
+      hadErrorInRound = true;
+      globalThis.MaimemoSession?.recordTypingError(activeStudyRoot());
+    }
+    if (accepted && engine.isComplete(activeState)) {
+      globalThis.MaimemoSession?.recordTypingComplete(activeStudyRoot(), { hadError: hadErrorInRound });
+    }
     render();
   }
 
@@ -273,7 +288,7 @@
   const observer = new MutationObserver((records) => {
     if (records.some((record) => {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
-      return !node?.closest('#mm-typing-display, .mm-liquid-mount');
+      return !node?.closest('#mm-typing-display, .mm-liquid-mount, #mm-session-panel, #mm-confirm-pill, #mm-session-toggle');
     })) schedule();
   });
 

@@ -30,15 +30,17 @@
     <section>
       <div class="section-heading"><span class="section-number">02</span><h2>专注学习</h2></div>
       <label class="switch-row"><span><strong>自动进入学习</strong><small>自动勾选公测说明页的“我已阅读”，然后点击“开始学习”</small></span><input id="autoStart" type="checkbox"></label>
+      <label class="switch-row"><span><strong>断线自动重连</strong><small>检测到“连接中断”弹窗时自动带退避重试，并持有轻量 Web Lock 减少后台标签页冻结；不刷新页面、不丢当前词</small></span><input id="autoReconnect" type="checkbox"></label>
       <label class="switch-row"><span><strong>学习区铺满窗口</strong><small>隐藏官网顶部导航和页脚，仅在学习 iframe 存在时生效</small></span><input id="cleanPage" type="checkbox"></label>
       <label class="switch-row"><span><strong>隐藏浮动提示</strong><small>隐藏 Taro toast；网站的错误对话框和确认弹窗仍正常显示</small></span><input id="hideToasts" type="checkbox"></label>
     </section>
     <section>
       <div class="section-heading"><span class="section-number">03</span><h2>键盘操作</h2></div>
       <label class="switch-row"><span><strong>启用自定义快捷键</strong><small>认识、模糊、忘记和熟知都需要先显示答案</small></span><input id="enabled" type="checkbox"></label>
+      <label class="switch-row"><span><strong>「熟知」防误触</strong><small>2 秒内连按两次熟知快捷键才确认标为熟知，防止手滑误删复习计划</small></span><input id="wellFamiliarConfirm" type="checkbox"></label>
       <label class="switch-row"><span><strong>释义页原地拼写</strong><small>仅在显示答案后启用，不影响遮挡页快捷键；支持 Backspace 退格、Esc 清空</small></span><input id="typingEnabled" type="checkbox"></label>
-      <label class="switch-row"><span><strong>释义页隐藏原词</strong><small>显示答案后隐藏原单词进入默写，按 Tab 临时查看原词</small></span><input id="hideWordOnReveal" type="checkbox"></label>
-      <p class="hint">点击右侧输入框，按下单键或组合键。录制字母时请使用英文输入模式。</p>
+      <label class="switch-row"><span><strong>释义页隐藏原词</strong><small>显示答案后隐藏原单词进入默写（自动显露连字符、撇号等标点），按 Tab 临时查看原词</small></span><input id="hideWordOnReveal" type="checkbox"></label>
+      <p class="hint">点击右侧输入框，按下单键或组合键。Delete / Backspace 清空，Esc 撤销本项编辑。录制字母时请使用英文输入模式。</p>
       <div id="shortcut-fields"></div>
     </section>
     <div class="actions"><button id="save" type="button" class="primary" disabled>保存设置</button><button id="reset" type="button" disabled>恢复默认</button><p id="status" class="status" role="status" aria-live="polite"></p></div>

@@ -14,6 +14,7 @@ select { min-width: 144px; padding: 8px 12px; border: 1px solid var(--line); bor
 .field { display: grid; grid-template-columns: 1fr minmax(130px, 220px); align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
 .field small { display: block; color: var(--muted); font-size: 11px; }
 .field input { width: 100%; padding: 9px 12px; border: 1px solid var(--lg-border); border-radius: 9px; color: var(--title); background: var(--lg-fill); backdrop-filter: blur(8px); font: 13px ui-monospace, Consolas, monospace; text-align: center; cursor: pointer; }
+.field input[aria-invalid="true"] { border-color: var(--error); }
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
 .actions .status { flex-basis: 100%; margin-top: 4px; font-size: 12px; }
 footer { margin-top: 20px; color: var(--muted); font-size: 11px; }

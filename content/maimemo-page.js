@@ -388,6 +388,7 @@
       if (toolbar?.hidden) toolbar.hidden = false;
       applyTheme();
     } else if (toolbar && !toolbar.hidden) toolbar.hidden = true;
+    globalThis.MaimemoSession?.sync(activeRoot, showToolbar ? toolbar : null);
     syncMemoryHistory(activeRoot);
     syncTrafficControls(activeRoot);
     autoStart();
@@ -422,7 +423,7 @@
   const observer = new MutationObserver((records) => {
     if (records.some((record) => {
       const node = record.target instanceof Element ? record.target : record.target.parentElement;
-      return !node?.closest('.mm-liquid-mount, #mm-typing-display');
+      return !node?.closest('.mm-liquid-mount, #mm-typing-display, #mm-session-panel, #mm-confirm-pill, #mm-session-toggle');
     })) schedule();
   });
   observer.observe(document, { childList: true, subtree: true, characterData: true, attributes: true,
@@ -439,6 +440,8 @@
       settings = next;
       refresh();
       globalThis.MaimemoTyping?.refresh();
+      globalThis.MaimemoSession?.refresh();
+      globalThis.MaimemoReconnect?.refresh();
       globalThis.MaimemoLiquidGlass?.refresh();
       sendResponse({ ok: true });
     }).catch(() => sendResponse({ ok: false }));

@@ -8,15 +8,23 @@
   if (!config) return;
   const ACTIONS = config.ACTIONS;
 
+  const CONFIRM_WINDOW_MS = 2000;
+
   const state = {
     settings: config.normalize(),
     attached: false,
     pressedKeys: new Set(),
-    settingsReady: false
+    settingsReady: false,
+    pendingWellFamiliar: null,
+    confirmPill: null
   };
 
   function isStudyPage() {
     return location.hash.split('?')[0] === '#/pages/home/index';
+  }
+
+  function isSessionPanelOpen() {
+    return Boolean(document.querySelector('#mm-session-panel:not([hidden])'));
   }
 
   function isEditableTarget(target) {
@@ -41,12 +49,53 @@
     return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
   }
 
+  function clickable(element) {
+    return Boolean(element && typeof element.click === 'function' && visible(element) && !element.disabled
+      && !(element.hasAttribute('disabled') && element.getAttribute('disabled') !== 'false')
+      && element.getAttribute('aria-disabled') !== 'true');
+  }
+
   function clickElement(element) {
-    if (!element || typeof element.click !== 'function' || !visible(element) || element.disabled
-      || (element.hasAttribute('disabled') && element.getAttribute('disabled') !== 'false')
-      || element.getAttribute('aria-disabled') === 'true') return false;
+    if (!clickable(element)) return false;
     element.click();
     return true;
+  }
+
+  function currentWordKey() {
+    const word = document.querySelector('.rev-top .spelling')?.textContent?.trim() || '';
+    const progress = document.querySelector('.rev-top-stats > taro-text-core:nth-of-type(2)')?.textContent?.trim() || '';
+    return `${progress}\u0000${word}`;
+  }
+
+  function clearPendingWellFamiliar() {
+    const pending = state.pendingWellFamiliar;
+    if (pending) {
+      if (pending.timer !== undefined && typeof clearTimeout === 'function') clearTimeout(pending.timer);
+      if (typeof pending.target?.removeAttribute === 'function') pending.target.removeAttribute('data-mm-confirm-armed');
+      state.pendingWellFamiliar = null;
+    }
+    if (state.confirmPill && typeof state.confirmPill.remove === 'function') {
+      state.confirmPill.remove();
+    }
+  }
+
+  function showConfirmPill(shortcutElement) {
+    if (typeof shortcutElement?.setAttribute === 'function') {
+      shortcutElement.setAttribute('data-mm-confirm-armed', 'true');
+    }
+    if (typeof document.createElement !== 'function') return;
+    const host = shortcutElement?.closest?.('.rev-root') || document.querySelector('.rev-root');
+    if (!host || typeof host.append !== 'function') return;
+    if (!state.confirmPill) {
+      const pill = document.createElement('div');
+      pill.id = 'mm-confirm-pill';
+      pill.setAttribute('role', 'status');
+      pill.setAttribute('aria-live', 'polite');
+      state.confirmPill = pill;
+    }
+    const key = state.settings.shortcuts.wellFamiliar;
+    state.confirmPill.textContent = key ? `再按一次 ${key} 确认「熟知」` : '再按一次确认「熟知」';
+    if (state.confirmPill.parentElement !== host) host.append(state.confirmPill);
   }
 
   function findTextElement(text, selectors = '*') {
@@ -67,13 +116,36 @@
   function clickWellFamiliar() {
     // The menu shares this class. It must never be used as a review action.
     const proxy = document.querySelector('#mm-traffic-controls [data-mm-action="familiar"]');
-    if (proxy ? proxy.disabled : !visible(document.querySelector('.rev-resp-btns'))) return false;
+    if (proxy ? proxy.disabled : !visible(document.querySelector('.rev-resp-btns'))) {
+      clearPendingWellFamiliar();
+      return false;
+    }
     const shortcut = document.querySelector('.rev-shortcut:not(#rev-top-menu)');
-    return clickElement(shortcut);
+    if (!clickable(shortcut)) {
+      clearPendingWellFamiliar();
+      return false;
+    }
+    if (!state.settings.wellFamiliarConfirm) {
+      clearPendingWellFamiliar();
+      return clickElement(shortcut);
+    }
+    const now = Date.now();
+    const wordKey = currentWordKey();
+    const armed = state.pendingWellFamiliar;
+    if (armed && armed.wordKey === wordKey && now <= armed.expiresAt) {
+      clearPendingWellFamiliar();
+      return clickElement(shortcut);
+    }
+    clearPendingWellFamiliar();
+    const timer = typeof setTimeout === 'function' ? setTimeout(clearPendingWellFamiliar, CONFIRM_WINDOW_MS) : undefined;
+    state.pendingWellFamiliar = { wordKey, expiresAt: now + CONFIRM_WINDOW_MS, timer, target: shortcut };
+    showConfirmPill(shortcut);
+    return false;
   }
 
   function runAction(action) {
     if (!state.settingsReady || !state.settings.enabled || !isStudyPage()) return false;
+    if (action !== 'wellFamiliar') clearPendingWellFamiliar();
 
     if (action === 'reveal') {
       const hint = findTextElement('点击屏幕显示答案');
@@ -99,7 +171,13 @@
   }
 
   function onKeyDown(event) {
-    if (!state.settingsReady || !state.settings.enabled || isTyping(event) || !isStudyPage()) return;
+    if (!state.settingsReady || !state.settings.enabled || isTyping(event) || !isStudyPage() || isSessionPanelOpen()) return;
+    if (state.pendingWellFamiliar && event.key === 'Escape' && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      suppress(event);
+      state.pressedKeys.add(event.code || event.key);
+      clearPendingWellFamiliar();
+      return;
+    }
     const action = currentAction(event);
     if (!action) return;
     // Claim keydown before the site's letter-to-spelling listener.
@@ -130,14 +208,26 @@
     state.attached = true;
     document.addEventListener('keydown', onKeyDown, true);
     document.addEventListener('keyup', onKeyUp, true);
-    window.addEventListener('blur', () => state.pressedKeys.clear());
+    document.addEventListener('click', () => {
+      if (state.pendingWellFamiliar) clearPendingWellFamiliar();
+    }, true);
+    window.addEventListener('blur', () => {
+      state.pressedKeys.clear();
+      clearPendingWellFamiliar();
+    });
   }
 
   function init() {
     attach();
-    window.addEventListener('hashchange', () => state.pressedKeys.clear());
+    window.addEventListener('hashchange', () => {
+      state.pressedKeys.clear();
+      clearPendingWellFamiliar();
+    });
     loadSettings();
-    config.watch((settings) => { state.settings = settings; });
+    config.watch((settings) => {
+      state.settings = settings;
+      if (!settings.enabled || !settings.wellFamiliarConfirm) clearPendingWellFamiliar();
+    });
   }
 
   init();

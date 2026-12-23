@@ -74,12 +74,40 @@ for (const ch of 'cream') phrase = engine.inputChar(phrase, ch);
 assert.equal(engine.isComplete(phrase), true);
 
 let hyphen = engine.createState("well-known");
+const hiddenHyphen = engine.evaluate(hyphen, { hidden: true });
+assert.equal(engine.isPunctuation('-'), true);
+assert.equal(engine.isPunctuation('a'), false);
+assert.equal(engine.isPunctuation(' '), false);
+assert.equal(hiddenHyphen.cells[0].display, '', 'letters remain hidden in dictation mode');
+assert.equal(hiddenHyphen.cells[4].isPunctuation, true);
+assert.equal(hiddenHyphen.cells[4].display, '-', 'hyphen must be revealed in hidden dictation mode');
+assert.equal(hiddenHyphen.cells[5].display, '', 'letters after punctuation remain hidden');
 for (const ch of 'well-known') hyphen = engine.inputChar(hyphen, ch);
 assert.equal(engine.isComplete(hyphen), true);
 
 let apostrophe = engine.createState("don't");
+const hiddenApostrophe = engine.evaluate(apostrophe, { hidden: true });
+assert.equal(hiddenApostrophe.cells[3].isPunctuation, true);
+assert.equal(hiddenApostrophe.cells[3].display, "'", 'apostrophe must be revealed in hidden dictation mode');
 for (const ch of "don't") apostrophe = engine.inputChar(apostrophe, ch);
 assert.equal(engine.isComplete(apostrophe), true);
+
+// Typographic punctuation (curly apostrophes, en/em dashes) matches straight keyboard input.
+let typographic = engine.createState("o’clock");
+assert.equal(engine.evaluate(typographic, { hidden: true }).cells[1].display, '’');
+for (const ch of "o'clock") typographic = engine.inputChar(typographic, ch);
+assert.equal(engine.isComplete(typographic), true, 'straight apostrophe must match curly apostrophe');
+
+let emDash = engine.createState('co—op');
+assert.equal(engine.evaluate(emDash, { hidden: true }).cells[2].display, '—');
+for (const ch of 'co-op') emDash = engine.inputChar(emDash, ch);
+assert.equal(engine.isComplete(emDash), true, 'ASCII hyphen must match em dash');
+
+// Digits stay hidden while punctuation such as slash is revealed.
+const numeric = engine.evaluate(engine.createState('24/7'), { hidden: true });
+assert.equal(numeric.cells[0].display, '');
+assert.equal(numeric.cells[2].display, '/');
+assert.equal(numeric.cells[3].display, '');
 
 // Non-hidden mode shows untyped target letters.
 const visibleView = engine.evaluate(engine.createState('hello'), { hidden: false });

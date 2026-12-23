@@ -94,6 +94,38 @@ try {
   const after = await study.locator('.spelling').boundingBox();
   assert.equal(after.y, word.y, 'answer visibility must not move the word');
 
+  // Verify double-press well-familiar protection and session hard-words Anki CSV export in the real extension.
+  await study.keyboard.press('Space');
+  await study.waitForSelector('[data-mm-action="familiar"]:enabled');
+  await study.keyboard.press('4');
+  assert.equal(await study.evaluate(() => window.__fixture.counts.wellFamiliar), 0, 'real extension must guard well-familiar with double-press');
+  await study.waitForSelector('#mm-confirm-pill');
+  await study.keyboard.press('4');
+  assert.equal(await study.evaluate(() => window.__fixture.counts.wellFamiliar), 1);
+  await study.waitForFunction(() => document.documentElement.getAttribute('data-mm-typing-active') === 'false');
+  await study.keyboard.press('Space');
+  await study.waitForSelector('[data-mm-action="forget"]:enabled');
+  await study.keyboard.press('3');
+  await study.waitForFunction(() => document.querySelector('#mm-session-toggle .mm-session-badge')?.textContent === '1');
+  await study.locator('#mm-session-toggle').click();
+  await study.waitForSelector('#mm-session-panel:not([hidden])');
+  assert.match(await study.locator('#mm-session-panel').textContent(), /serendipity/);
+  const [download] = await Promise.all([
+    study.waitForEvent('download'),
+    study.locator('#mm-export-anki').click()
+  ]);
+  assert.match(download.suggestedFilename(), /^maimemo-hard-words-\d{8}-\d{4}\.csv$/);
+  const extCsv = await readFile(await download.path(), 'utf8');
+  assert.ok(extCsv.startsWith('\uFEFF#separator:Comma\n#html:false\n#columns:Front,Back,Tags\n#tags column:3\n'));
+  assert.ok(extCsv.includes('"serendipity"'));
+  assert.ok(extCsv.includes('maimemo::forget'));
+  await study.keyboard.press('Escape');
+  await study.waitForFunction(() => document.querySelector('#mm-session-panel')?.hidden === true);
+
+  await options.locator('#shortcut-wellFamiliar').press('Delete');
+  assert.equal(await options.locator('#shortcut-wellFamiliar').inputValue(), '');
+  await options.locator('#shortcut-wellFamiliar').press('Escape');
+  assert.equal(await options.locator('#shortcut-wellFamiliar').inputValue(), '4');
   await options.locator('#typingEnabled').uncheck();
   await options.locator('#shortcut-familiar').press('q');
   await options.locator('#theme').selectOption('dark');
@@ -153,6 +185,24 @@ try {
   await popup.locator('#reapply-page').click();
   await popup.waitForFunction(() => document.querySelector('#status').textContent.includes('已重新应用'));
   await study.waitForFunction(() => document.documentElement.dataset.mmTheme === 'dark');
+  assert.equal(await study.getAttribute('html', 'data-mm-auto-reconnect'), 'true');
+  await study.waitForFunction(async () => (await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
+  await study.evaluate(() => {
+    window.__extReconnectClicks = 0;
+    const modal = document.createElement('div');
+    modal.className = 'taro__modal ext-disconnect-test';
+    modal.style.opacity = '0';
+    modal.innerHTML = '<div class="taro-modal__content"><div class="taro-modal__title">连接中断</div><div class="taro-modal__text">长时间闲置或者网络不好会导致连接断开，请重试</div><div class="taro-modal__foot"><div class="taro-model__btn taro-model__cancel">取消</div><div class="taro-model__btn taro-model__confirm">重试</div></div></div>';
+    modal.querySelector('.taro-model__confirm').onclick = () => { window.__extReconnectClicks++; modal.style.opacity = '0'; modal.style.display = 'none'; };
+    document.body.append(modal);
+    setTimeout(() => { modal.style.opacity = '1'; }, 0);
+  });
+  await study.waitForFunction(() => window.__extReconnectClicks === 1, null, { timeout: 2000 });
+  await popup.locator('#autoReconnect').uncheck();
+  await study.waitForFunction(() => document.documentElement.dataset.mmAutoReconnect === 'false');
+  await study.waitForFunction(async () => !(await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
+  await popup.locator('#autoReconnect').check();
+  await study.waitForFunction(() => document.documentElement.dataset.mmAutoReconnect === 'true');
   await popup.locator('#glass').selectOption('full');
   await screenshot(popup, 'chromium-popup-dark.png');
   await options.close();

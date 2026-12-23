@@ -21,6 +21,7 @@
     </section>
     <section aria-labelledby="keyboard-title">
       <label class="switch-row"><span><strong id="keyboard-title">键盘快捷键</strong></span><input id="enabled" data-setting-control type="checkbox" disabled></label>
+      <label class="switch-row"><span><strong>「熟知」防误触</strong><small>2 秒内连按两次熟知快捷键才生效</small></span><input id="wellFamiliarConfirm" data-setting-control type="checkbox" disabled></label>
       <label class="switch-row"><span><strong>释义页原地拼写</strong><small>显示答案后直接在单词位置打字</small></span><input id="typingEnabled" data-setting-control type="checkbox" disabled></label>
       <label class="switch-row"><span><strong>释义页隐藏原词</strong><small>隐藏原单词默写，按 Tab 临时提示</small></span><input id="hideWordOnReveal" data-setting-control type="checkbox" disabled></label>
       <p class="hint" id="record-hint">点击按键框，按下新快捷键。Delete 清空，Esc 撤销本项编辑。</p>
@@ -29,6 +30,7 @@
     </section>
     <section aria-label="专注学习">
       <label class="switch-row"><span><strong>自动进入学习</strong></span><input id="autoStart" data-setting-control type="checkbox" disabled></label>
+      <label class="switch-row"><span><strong>断线自动重连</strong><small>连接中断时自动重试并防后台冻结，不刷新页面</small></span><input id="autoReconnect" data-setting-control type="checkbox" disabled></label>
       <label class="switch-row"><span><strong>学习区铺满窗口</strong></span><input id="cleanPage" data-setting-control type="checkbox" disabled></label>
       <label class="switch-row"><span><strong>隐藏浮动提示</strong></span><input id="hideToasts" data-setting-control type="checkbox" disabled></label>
     </section>

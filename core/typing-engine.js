@@ -1,14 +1,35 @@
 (() => {
   'use strict';
 
+  const PUNCTUATION_ALIASES = new Map([
+    ['’', "'"],
+    ['‘', "'"],
+    ['ʼ', "'"],
+    ['´', "'"],
+    ['`', "'"],
+    ['–', '-'],
+    ['—', '-'],
+    ['−', '-'],
+    ['‐', '-'],
+    ['‑', '-']
+  ]);
+
   function normalizeTarget(raw) {
     return typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ') : '';
+  }
+
+  function isPunctuation(char) {
+    return typeof char === 'string' && char.length === 1 && !/[\p{L}\p{N}\s]/u.test(char);
+  }
+
+  function normalizeChar(char) {
+    return PUNCTUATION_ALIASES.get(char) ?? char.toLowerCase();
   }
 
   function isCharMatch(expected, actual) {
     if (typeof expected !== 'string' || typeof actual !== 'string') return false;
     if (expected === actual) return true;
-    return expected.toLowerCase() === actual.toLowerCase();
+    return normalizeChar(expected) === normalizeChar(actual);
   }
 
   function createState(target) {
@@ -72,6 +93,7 @@
     for (let i = 0; i < target.length; i++) {
       const expected = target[i];
       const isSpace = expected === ' ';
+      const punctuation = !isSpace && isPunctuation(expected);
       if (i < typed.length) {
         const actual = typed[i];
         const matched = isCharMatch(expected, actual);
@@ -80,6 +102,7 @@
           expected,
           actual,
           isSpace,
+          isPunctuation: punctuation,
           display: matched ? expected : actual,
           status: matched ? 'correct' : 'wrong'
         });
@@ -90,7 +113,8 @@
           expected,
           actual: '',
           isSpace,
-          display: hidden ? '' : expected,
+          isPunctuation: punctuation,
+          display: isSpace ? '' : (hidden && !punctuation ? '' : expected),
           status: isCurrent ? 'current' : 'pending'
         });
       }
@@ -101,6 +125,7 @@
 
   globalThis.MaimemoTypingEngine = Object.freeze({
     normalizeTarget,
+    isPunctuation,
     isCharMatch,
     createState,
     inputChar,

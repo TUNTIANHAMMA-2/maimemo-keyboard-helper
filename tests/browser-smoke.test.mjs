@@ -9,7 +9,7 @@ const { chromium } = await import(modulePath ? pathToFileURL(modulePath).href : 
 const project = fileURLToPath(new URL('../', import.meta.url));
 const read = (path) => readFile(resolve(project, path), 'utf8');
 const appURL = 'https://tc-apis.maimemo.com/webstudy/app';
-const scripts = (await Promise.all(['core/shortcut-utils.js', 'core/settings.js', 'core/typing-engine.js', 'content/liquid-glass.js', 'content/maimemo-page.js', 'content/maimemo-typing.js', 'content/maimemo-shortcuts.js'].map(read))).join('\n');
+const scripts = (await Promise.all(['core/shortcut-utils.js', 'core/settings.js', 'core/typing-engine.js', 'core/reconnect-engine.js', 'core/session-tracker.js', 'content/liquid-glass.js', 'content/maimemo-session.js', 'content/maimemo-page.js', 'content/maimemo-typing.js', 'content/maimemo-reconnect.js', 'content/maimemo-shortcuts.js'].map(read))).join('\n');
 const css = `${await read('content/maimemo-page.css')}\n${await read('core/liquid-glass.css')}`;
 const studyHTML = await read('tests/fixtures/study.html');
 const apiFlag = process.argv.indexOf('--api');
@@ -454,11 +454,29 @@ try {
   await frames(page);
   assert.match(await page.getAttribute('[data-mm-action="vague"]', 'data-mm-tooltip'), /^不确定/);
   assert.match(await page.getAttribute('[data-mm-action="forget"]', 'data-mm-tooltip'), /^不认识/);
-  for (const [key, action] of [['2', 'vague'], ['3', 'forget'], ['4', 'wellFamiliar']]) {
+  for (const [key, action] of [['2', 'vague'], ['3', 'forget']]) {
     await reveal(page);
     await page.keyboard.press(key);
     assert.equal(await count(page, action), 1, `${action} must click the native control exactly once`);
   }
+  // Well-familiar double-press protection: first press arms confirmation pill, Escape cancels, second press submits.
+  await reveal(page);
+  await page.keyboard.press('4');
+  assert.equal(await count(page, 'wellFamiliar'), 0, 'first wellFamiliar press must arm confirmation instead of submitting');
+  assert.equal(await page.locator('#mm-confirm-pill').isVisible(), true);
+  assert.match(await page.locator('#mm-confirm-pill').textContent(), /再按一次 4 确认「熟知」/);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#mm-confirm-pill').count(), 0, 'Escape must cancel armed confirmation');
+  await page.keyboard.press('4');
+  assert.equal(await count(page, 'wellFamiliar'), 0);
+  await page.keyboard.press('4');
+  assert.equal(await count(page, 'wellFamiliar'), 1, 'second wellFamiliar press within window must submit once');
+  assert.equal(await page.locator('#mm-confirm-pill').count(), 0);
+  await change(page, { wellFamiliarConfirm: false });
+  await reveal(page);
+  await page.keyboard.press('4');
+  assert.equal(await count(page, 'wellFamiliar'), 2, 'turning off wellFamiliarConfirm restores single-press submission');
+  await change(page, { wellFamiliarConfirm: true });
   assert.equal(await count(page, 'menu'), 0, '熟知 must never open the shared-class menu');
   await change(page, { typing: { enabled: false }, shortcuts: { familiar: 'q' } });
   await reveal(page);
@@ -664,14 +682,28 @@ try {
   await options.locator('#shortcut-vague').press('q');
   await options.locator('#save').click();
   assert.match(await options.locator('#status').textContent(), /快捷键重复/);
+  assert.equal(await options.locator('#shortcut-vague').getAttribute('aria-invalid'), 'true', 'options duplicate check must mark conflicting fields');
+  await options.locator('#shortcut-vague').press('Escape');
+  assert.equal(await options.locator('#shortcut-vague').inputValue(), '2', 'options Escape must undo shortcut edit to saved value');
+  await options.locator('#shortcut-wellFamiliar').press('Delete');
+  assert.equal(await options.locator('#shortcut-wellFamiliar').inputValue(), '', 'options Delete must clear shortcut');
+  await options.locator('#shortcut-wellFamiliar').press('Escape');
+  assert.equal(await options.locator('#shortcut-wellFamiliar').inputValue(), '4');
+  await options.locator('#shortcut-wellFamiliar').press('Backspace');
+  assert.equal(await options.locator('#shortcut-wellFamiliar').inputValue(), '', 'options Backspace must clear shortcut');
+  await options.locator('#shortcut-wellFamiliar').press('4');
   await options.locator('#shortcut-vague').press('w');
   await options.locator('#autoStart').uncheck();
+  await options.locator('#autoReconnect').uncheck();
+  await options.locator('#wellFamiliarConfirm').uncheck();
   await options.locator('#theme').selectOption('light');
   await options.locator('#glass').selectOption('system');
   await options.locator('#save').click();
   await options.waitForFunction(() => document.querySelector('#status').textContent.includes('已保存'));
   const saved = await options.evaluate(() => window.__readStored());
   assert.equal(saved.autoStart, false);
+  assert.equal(saved.autoReconnect, false);
+  assert.equal(saved.wellFamiliarConfirm, false);
   assert.equal(saved.enabled, false);
   assert.equal(saved.appearance.theme, 'light');
   assert.equal(saved.appearance.glass, 'system');
@@ -687,6 +719,8 @@ try {
   const popupSaved = await popup.evaluate(() => window.__readStored());
   assert.equal(popupSaved.appearance.theme, 'dark');
   assert.equal(popupSaved.autoStart, false, 'popup updates must preserve every unrelated preference');
+  assert.equal(popupSaved.autoReconnect, false, 'popup updates must preserve autoReconnect preference');
+  assert.equal(popupSaved.wellFamiliarConfirm, false, 'popup updates must preserve wellFamiliarConfirm preference');
   assert.equal(popupSaved.shortcuts.familiar, 'Q');
   assert.equal(popupSaved.appearance.glass, 'system', 'popup updates must preserve the chosen glass mode');
   await popup.locator('#shortcut-familiar').press('f');
@@ -712,9 +746,11 @@ try {
   assert.equal((await popup.evaluate(() => window.__readStored())).shortcuts.wellFamiliar, '');
   for (const flag of ['redesign', 'cleanPage', 'hideToasts']) await popup.locator(`#${flag}`).uncheck();
   await popup.locator('#autoStart').check();
+  await popup.locator('#autoReconnect').check();
   await popup.locator('#glass').selectOption('solid');
   const quick = await popup.evaluate(() => window.__readStored());
   assert.equal(quick.autoStart, true);
+  assert.equal(quick.autoReconnect, true);
   assert.equal(quick.appearance.glass, 'solid');
   for (const flag of ['redesign', 'trafficLights', 'cleanPage', 'hideToasts']) assert.equal(quick.appearance[flag], false);
   await popup.locator('#reload-settings').click();
@@ -779,12 +815,130 @@ try {
   assert.equal(await count(typingPage, 'familiar'), 1, 'letter feedback shortcuts must work immediately after typing completes');
   assert.equal(await typingPage.evaluate(() => document.documentElement.getAttribute('data-mm-typing-active')), 'false', 'returning to recall must deactivate typing');
   await reveal(typingPage);
+  // Punctuation must be revealed during hidden-word dictation while letters stay blank.
+  await typingPage.evaluate(() => {
+    window.__fixture.recall();
+    document.querySelector('.rev-top .spelling').textContent = 'well-known';
+    document.querySelector('.rev-top-stats > taro-text-core:nth-of-type(2)').textContent = '58/300';
+  });
+  await frames(typingPage);
+  await reveal(typingPage);
+  assert.equal(await typingPage.locator('#mm-typing-display .mm-typing-word').textContent(), `${'\u00a0'.repeat(4)}-${'\u00a0'.repeat(5)}`, 'hyphen must be visibly revealed in hidden dictation mode');
+  assert.equal(await typingPage.locator('#mm-typing-display .mm-typing-char[data-punctuation="true"]').textContent(), '-');
+  for (const ch of 'well-known') await typingPage.keyboard.press(ch);
+  assert.equal(await typingPage.locator('#mm-typing-display').getAttribute('data-mm-complete'), 'true');
+  // Session summary and hard-words drawer: typing error on serendipity + forget on well-known -> Anki CSV export.
+  await typingPage.keyboard.press('3');
+  await frames(typingPage);
+  assert.equal(await typingPage.locator('#mm-session-toggle .mm-session-badge').textContent(), '2', 'both typing-error word and forgotten word must appear in hard-words badge');
+  await typingPage.locator('#mm-session-toggle').click();
+  await typingPage.waitForSelector('#mm-session-panel:not([hidden])');
+  assert.match(await typingPage.locator('#mm-session-panel').textContent(), /已复习/);
+  assert.match(await typingPage.locator('#mm-session-panel').textContent(), /本次难词本 \(2\)/);
+  // While the session drawer is open, shortcuts must not fire behind it.
+  const revealsBefore = await count(typingPage, 'reveal');
+  await typingPage.keyboard.press('r');
+  assert.equal(await count(typingPage, 'reveal'), revealsBefore, 'shortcuts must not fire while session panel is open');
+  const exportedCsv = await typingPage.evaluate(() => window.MaimemoSession.exportAnkiCsv());
+  assert.ok(exportedCsv.startsWith('\uFEFF#separator:Comma\n#html:false\n#columns:Front,Back,Tags\n#tags column:3\n'));
+  assert.ok(exportedCsv.includes('"well-known"'));
+  assert.ok(exportedCsv.includes('"serendipity"'));
+  assert.ok(exportedCsv.includes('maimemo::forget'));
+  assert.ok(exportedCsv.includes('maimemo::typing-error'));
+  await typingPage.locator('#mm-session-panel .mm-hard-remove').first().click();
+  assert.match(await typingPage.locator('#mm-session-panel').textContent(), /本次难词本 \(1\)/);
+  await typingPage.locator('#mm-clear-session').click();
+  assert.match(await typingPage.locator('#mm-session-panel').textContent(), /本次难词本 \(0\)/);
+  assert.equal(await typingPage.locator('#mm-session-toggle .mm-session-badge').isVisible(), false);
+  await typingPage.keyboard.press('Escape');
+  assert.equal(await typingPage.locator('#mm-session-panel').isVisible(), false, 'Escape must close session panel');
+  await reveal(typingPage);
   await typingPage.locator('#mm-typing-toggle').click();
   await frames(typingPage);
   assert.equal(await typingPage.evaluate(() => document.documentElement.getAttribute('data-mm-typing-active')), 'false', 'toolbar toggle should disable typing immediately');
   await idle(typingPage);
   await typingPage.close();
-  console.log('in-place typing: recall isolation, hidden dictation, backspace, peek, shortcuts and toolbar toggle passed');
+  console.log('in-place typing, punctuation reveal & session hard-words Anki CSV export passed');
+
+  const reconnectPage = await pageFor(studyHTML);
+  await reconnectPage.waitForFunction(() => document.documentElement.getAttribute('data-mm-auto-reconnect') === 'true');
+  const initialLocks = await reconnectPage.evaluate(async () => (await navigator.locks.query()).held.map((lock) => lock.name));
+  assert.ok(initialLocks.some((name) => name.startsWith('mm-study-keepalive-')), 'active study page must hold a keepalive Web Lock');
+  await reconnectPage.evaluate(() => {
+    window.__retryClicks = 0;
+    window.__otherRetryClicks = 0;
+    window.__cancelClicks = 0;
+    window.__hideTimers = [];
+    window.__showTaroDisconnectModal = () => {
+      let el = document.querySelector('.taro__modal.disconnect-test');
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'taro__modal disconnect-test';
+        el.style.opacity = '0';
+        el.innerHTML = '<div class="taro-modal__content"><div class="taro-modal__title">连接中断</div><div class="taro-modal__text">长时间闲置或者网络不好会导致连接断开，请重试</div><div class="taro-modal__foot"><div class="taro-model__btn taro-model__cancel">取消</div><div class="taro-model__btn taro-model__confirm">重试</div></div></div>';
+        document.body.append(el);
+      }
+      for (const timer of window.__hideTimers.splice(0)) clearTimeout(timer);
+      el.style.display = 'block';
+      const hide = () => {
+        window.__hideTimers.push(setTimeout(() => {
+          el.style.opacity = '0';
+          window.__hideTimers.push(setTimeout(() => { el.style.display = 'none'; }, 200));
+        }, 0));
+      };
+      el.querySelector('.taro-model__confirm').onclick = () => { window.__retryClicks++; hide(); };
+      el.querySelector('.taro-model__cancel').onclick = () => { window.__cancelClicks++; hide(); };
+      setTimeout(() => { el.style.opacity = '1'; }, 0);
+    };
+    window.__showOtherErrorModal = () => {
+      const el = document.createElement('div');
+      el.className = 'taro__modal other-error-test';
+      el.style.opacity = '1';
+      el.innerHTML = '<div class="taro-modal__content"><div class="taro-modal__title">错误</div><div class="taro-modal__text">请求失败</div><div class="taro-modal__foot"><div class="taro-model__btn taro-model__confirm">重试</div></div></div>';
+      el.querySelector('.taro-model__confirm').onclick = () => { window.__otherRetryClicks++; el.remove(); };
+      document.body.append(el);
+    };
+  });
+  await reconnectPage.evaluate(() => window.__showOtherErrorModal());
+  await reconnectPage.waitForTimeout(80);
+  assert.equal(await reconnectPage.evaluate(() => window.__otherRetryClicks), 0, 'unrelated error modals must never be auto-clicked');
+  await reconnectPage.evaluate(() => document.querySelector('.other-error-test')?.remove());
+  await reconnectPage.evaluate(() => window.__showTaroDisconnectModal());
+  await reconnectPage.waitForFunction(() => window.__retryClicks === 1, null, { timeout: 2000 });
+  assert.equal(await reconnectPage.locator('.rev-top .spelling').textContent(), 'serendipity', 'auto-reconnect must preserve the current word');
+  // Wait for Taro's 200ms hide animation to finish, then simulate a 2nd immediate disconnect (backoff = 2000ms).
+  await reconnectPage.waitForFunction(() => document.querySelector('.disconnect-test')?.style.display === 'none');
+  await reconnectPage.evaluate(() => window.__showTaroDisconnectModal());
+  await reconnectPage.waitForTimeout(180);
+  assert.equal(await reconnectPage.evaluate(() => window.__retryClicks), 1, 'second consecutive disconnect must wait for backoff instead of tight-looping');
+  // Clicking Cancel during backoff must cancel the pending auto-retry and leave retry count unchanged.
+  await reconnectPage.locator('.disconnect-test .taro-model__cancel').click();
+  assert.equal(await reconnectPage.evaluate(() => window.__cancelClicks), 1);
+  await reconnectPage.waitForFunction(() => document.querySelector('.disconnect-test')?.style.display === 'none');
+  // Disabling autoReconnect must release the Web Lock and prevent auto-clicks.
+  await change(reconnectPage, { autoReconnect: false });
+  assert.equal(await reconnectPage.getAttribute('html', 'data-mm-auto-reconnect'), 'false');
+  await reconnectPage.waitForFunction(async () => !(await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
+  await reconnectPage.evaluate(() => window.__showTaroDisconnectModal());
+  await reconnectPage.waitForTimeout(120);
+  assert.equal(await reconnectPage.evaluate(() => window.__retryClicks), 1, 'disabled autoReconnect must not click disconnect modal');
+  // Re-enabling autoReconnect must re-acquire the lock and immediately recover the sitting disconnect modal.
+  await change(reconnectPage, { autoReconnect: true });
+  await reconnectPage.waitForFunction(() => window.__retryClicks === 2, null, { timeout: 2000 });
+  await reconnectPage.waitForFunction(async () => (await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
+  // Mini-window handoff ("请到新窗口查看") must release lock and never auto-reconnect.
+  await reconnectPage.waitForFunction(() => document.querySelector('.disconnect-test')?.style.display === 'none');
+  await reconnectPage.evaluate(() => {
+    document.body.innerHTML = '请到新窗口查看';
+    window.__showTaroDisconnectModal();
+  });
+  await reconnectPage.waitForTimeout(150);
+  assert.equal(await reconnectPage.evaluate(() => window.__retryClicks), 2, 'mini-window handoff page must never auto-reconnect');
+  await reconnectPage.waitForFunction(async () => !(await navigator.locks.query()).held.some((lock) => lock.name.startsWith('mm-study-keepalive-')));
+  await idle(reconnectPage);
+  await reconnectPage.close();
+  console.log('auto-reconnect: immediate retry, backoff, user cancel, unrelated modal safety, opt-out, mini-window safety and Web Lock passed');
+
   assert.deepEqual(errors, [], 'browser pages must not report uncaught errors');
   console.log(`All browser smoke tests passed with ${apiNamespace} API (locally fulfilled fixtures, no real study submissions).`);
 } finally { await browser.close(); }

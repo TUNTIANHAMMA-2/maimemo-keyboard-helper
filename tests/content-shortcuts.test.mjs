@@ -45,7 +45,7 @@ async function createPage(initialSettings) {
     ? [reveal] : [familiar, vague, forget];
   let storageListener;
   const context = {
-    document, window, Element, structuredClone,
+    document, window, Element, structuredClone, setTimeout, clearTimeout,
     location: { href: 'https://tc-apis.maimemo.com/webstudy/app#/pages/home/index', hash: '#/pages/home/index' },
     getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
     MutationObserver: class { observe() {} },
@@ -78,12 +78,31 @@ async function createPage(initialSettings) {
 }
 
 const page = await createPage({ shortcuts: { reveal: ' ' } });
-for (const [key, action] of [[' ', 'reveal'], ['1', 'familiar'], ['2', 'vague'], ['3', 'forget'], ['4', 'wellFamiliar']]) {
+for (const [key, action] of [[' ', 'reveal'], ['1', 'familiar'], ['2', 'vague'], ['3', 'forget']]) {
   const { down, up } = page.press(key);
   assert.equal(page.controls[action].clicks, 1, `${action} must click its visible control once`);
   assert.ok(down.defaultPrevented && up.defaultPrevented, 'both halves must suppress native shortcuts');
 }
+// By default, wellFamiliar requires a double-press confirmation to avoid accidental clicks.
+{
+  const first = page.press('4');
+  assert.equal(page.controls.wellFamiliar.clicks, 0, 'first wellFamiliar press must arm confirmation instead of clicking');
+  assert.ok(first.down.defaultPrevented && first.up.defaultPrevented, 'armed first press must still suppress native shortcut');
+  const cancel = page.press('Escape');
+  assert.ok(cancel.down.defaultPrevented, 'Escape cancels armed wellFamiliar confirmation');
+  page.press('4');
+  assert.equal(page.controls.wellFamiliar.clicks, 0, 'after Escape, next press must re-arm rather than submit');
+  const second = page.press('4');
+  assert.equal(page.controls.wellFamiliar.clicks, 1, 'second wellFamiliar press within window must click once');
+  assert.ok(second.down.defaultPrevented && second.up.defaultPrevented);
+}
 assert.deepEqual(page.nativeEvents, [], 'site handlers must not run for claimed shortcuts');
+
+// Disabling wellFamiliarConfirm restores single-press submission.
+page.settings({ wellFamiliarConfirm: false });
+page.press('4');
+assert.equal(page.controls.wellFamiliar.clicks, 2, 'single press submits immediately when wellFamiliarConfirm is off');
+page.settings({ wellFamiliarConfirm: true });
 
 page.settings({ shortcuts: { familiar: 'q' } });
 page.dispatch('keydown', 'q', { code: 'KeyQ' });

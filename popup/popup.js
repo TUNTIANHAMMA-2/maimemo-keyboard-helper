@@ -14,19 +14,24 @@ function status(message, error = false) {
   node.classList.toggle('error', error);
 }
 
-function render() {
+function syncDisabled() {
   for (const node of document.querySelectorAll('[data-setting-control]')) node.disabled = !settings || saving;
   document.querySelector('#reload-settings').disabled = saving;
   document.querySelector('#save-shortcuts').disabled = !settings || saving || !drafts.size;
+  const hideWordInput = document.querySelector('#hideWordOnReveal');
+  if (hideWordInput && settings) hideWordInput.disabled = !settings || saving || !settings.typing.enabled;
+}
+
+function render() {
+  syncDisabled();
   if (!settings) return;
   document.documentElement.dataset.theme = settings.appearance.theme;
   document.documentElement.dataset.glass = settings.appearance.glass;
-  for (const name of ['enabled', 'autoStart']) document.querySelector(`#${name}`).checked = settings[name];
+  for (const name of ['enabled', 'autoStart', 'autoReconnect', 'wellFamiliarConfirm']) document.querySelector(`#${name}`).checked = settings[name];
   for (const flag of flags) document.querySelector(`#${flag}`).checked = settings.appearance[flag];
   document.querySelector('#typingEnabled').checked = settings.typing.enabled;
-  const hideWordInput = document.querySelector('#hideWordOnReveal');
-  hideWordInput.checked = settings.typing.hideWordOnReveal;
-  hideWordInput.disabled = !settings || saving || !settings.typing.enabled;
+  document.querySelector('#hideWordOnReveal').checked = settings.typing.hideWordOnReveal;
+  syncDisabled();
   document.querySelector('#glass').value = settings.appearance.glass;
   for (const button of themeButtons) button.setAttribute('aria-pressed', String(button.dataset.themeValue === settings.appearance.theme));
   for (const action of config.ACTIONS) {
@@ -80,7 +85,7 @@ for (const action of config.ACTIONS) {
 async function update(patch, onSaved = () => {}) {
   if (saving || !settings) return;
   saving = true;
-  render();
+  syncDisabled();
   status('正在保存…');
   try {
     settings = await config.update(patch);
@@ -90,7 +95,7 @@ async function update(patch, onSaved = () => {}) {
   finally { saving = false; render(); }
 }
 
-for (const name of ['enabled', 'autoStart']) document.querySelector(`#${name}`).addEventListener('change', (event) => update({ [name]: event.target.checked }));
+for (const name of ['enabled', 'autoStart', 'autoReconnect', 'wellFamiliarConfirm']) document.querySelector(`#${name}`).addEventListener('change', (event) => update({ [name]: event.target.checked }));
 for (const flag of flags) document.querySelector(`#${flag}`).addEventListener('change', (event) => update({ appearance: { [flag]: event.target.checked } }));
 document.querySelector('#typingEnabled').addEventListener('change', (event) => update({ typing: { enabled: event.target.checked } }));
 document.querySelector('#hideWordOnReveal').addEventListener('change', (event) => update({ typing: { hideWordOnReveal: event.target.checked } }));
